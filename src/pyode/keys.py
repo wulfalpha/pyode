@@ -27,6 +27,7 @@ CONTROLS = (
     Control("F", "filter_favourites", "Favourites only / all", "F"),
     Control("d", "remove", "Remove", "d"),
     Control("u", "undo_remove", "Undo last removal", "u"),
+    Control("e", "edit_library", "Edit stations.csv", "e"),
     Control("m", "toggle_mute", "Mute", "m"),
     Control("plus,equals_sign", "volume(5)", "Louder", "+ / ="),
     Control("minus", "volume(-5)", "Quieter", "-"),

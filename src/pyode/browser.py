@@ -128,6 +128,7 @@ class RadioBrowser:
         client: httpx.AsyncClient | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/") if base_url else None
+        self._mirrors: list[str] = [self._base_url] if self._base_url else []
         self._user_agent = user_agent
         self._timeout = timeout
         self._client = client
@@ -136,15 +137,28 @@ class RadioBrowser:
 
     # -- plumbing ---------------------------------------------------------
 
+    async def _candidate_urls(self) -> list[str]:
+        """Mirror URLs to try in order, discovering once on first need."""
+        if not self._mirrors:
+            async with self._resolving:
+                if not self._mirrors:  # another caller may have won the race
+                    mirrors = list(await discover_servers())
+                    random.shuffle(mirrors)
+                    if DEFAULT_SERVER not in mirrors:
+                        mirrors.append(DEFAULT_SERVER)
+                    self._mirrors = mirrors
+                    self._base_url = self._mirrors[0]
+                    log.debug("using radio-browser mirror %s", self._base_url)
+        return list(self._mirrors)
+
     async def base_url(self) -> str:
         """The mirror in use, discovered on first need and then reused."""
-        if self._base_url is None:
-            async with self._resolving:
-                if self._base_url is None:  # another caller may have won the race
-                    mirrors = await discover_servers()
-                    self._base_url = random.choice(mirrors) if mirrors else DEFAULT_SERVER
-                    log.debug("using radio-browser mirror %s", self._base_url)
-        return self._base_url
+        return (await self._candidate_urls())[0]
+
+    def _promote_mirror(self, mirror: str) -> None:
+        if mirror in self._mirrors and self._mirrors[0] != mirror:
+            self._mirrors = [mirror, *(m for m in self._mirrors if m != mirror)]
+            self._base_url = mirror
 
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -156,21 +170,43 @@ class RadioBrowser:
         return self._client
 
     async def _get(self, path: str, params: dict[str, str] | None = None) -> Any:
-        url = f"{await self.base_url()}{path}"
-        try:
-            response = await self._get_client().get(
-                url, params=params, headers={"User-Agent": self._user_agent}
-            )
-            response.raise_for_status()
-            return response.json()
-        except httpx.HTTPStatusError as exc:
-            raise RadioBrowserError(
-                f"{exc.response.status_code} from radio-browser for {path}"
-            ) from exc
-        except httpx.HTTPError as exc:
-            raise RadioBrowserError(f"could not reach radio-browser: {exc}") from exc
-        except ValueError as exc:  # includes json.JSONDecodeError
-            raise RadioBrowserError(f"radio-browser returned invalid JSON for {path}") from exc
+        candidates = await self._candidate_urls()
+        last_error: RadioBrowserError | None = None
+        for index, mirror in enumerate(candidates):
+            url = f"{mirror}{path}"
+            has_next = index + 1 < len(candidates)
+            try:
+                response = await self._get_client().get(
+                    url, params=params, headers={"User-Agent": self._user_agent}
+                )
+                response.raise_for_status()
+                data = response.json()
+            except httpx.HTTPStatusError as exc:
+                last_error = RadioBrowserError(
+                    f"{exc.response.status_code} from radio-browser for {path}"
+                )
+                if exc.response.status_code >= 500 and has_next:
+                    log.debug(
+                        "radio-browser mirror %s returned %d; trying fallback",
+                        mirror,
+                        exc.response.status_code,
+                    )
+                    continue
+                raise last_error from exc
+            except httpx.HTTPError as exc:
+                last_error = RadioBrowserError(f"could not reach radio-browser: {exc}")
+                if has_next:
+                    log.debug(
+                        "radio-browser mirror %s unreachable (%s); trying fallback", mirror, exc
+                    )
+                    continue
+                raise last_error from exc
+            except ValueError as exc:  # includes json.JSONDecodeError
+                raise RadioBrowserError(f"radio-browser returned invalid JSON for {path}") from exc
+            self._promote_mirror(mirror)
+            return data
+        assert last_error is not None
+        raise last_error
 
     async def _stations(self, path: str, params: dict[str, str] | None = None) -> list[Station]:
         payload = await self._get(path, params)

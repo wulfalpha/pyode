@@ -11,33 +11,57 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
+import shlex
 import shutil
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from rich.cells import cell_len
+from rich.text import Text
 from textual import events, work
-from textual.app import App, ComposeResult
-from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.app import App, ComposeResult, SuspendNotSupported
+from textual.containers import Horizontal, Vertical
 from textual.css.query import NoMatches
 from textual.message import Message
+from textual.notifications import SeverityLevel
 from textual.screen import ModalScreen
 from textual.timer import Timer
-from textual.widgets import DataTable, Input, Label, Static
+from textual.widgets import DataTable, Label, Static
 
 from pyode import mediacontrols, recorder
 from pyode.browser import RadioBrowser, RadioBrowserError
 from pyode.config import Preferences
 from pyode.history import TrackHistory
-from pyode.keys import CONTROLS, bindings, help_text, table_action
+from pyode.keys import CONTROLS, bindings
 from pyode.player import MpvPlayer, PlayerState, PlayerStatus
+from pyode.screens import (
+    BROWSE_MENU,
+    DIRECTORY_LIMIT,
+    GENRE_LIMIT,
+    HelpScreen,
+    HistoryScreen,
+    NavigationTable,
+    SearchScreen,
+)
 from pyode.sleep import SleepTimer, next_step
 from pyode.stations import LibraryConflictError, Station, StationLibrary
 from pyode.widgets import ControlBar, DialRule, NowPlaying, SignalMeter, TopBar
+
+__all__ = [
+    "BROWSE_MENU",
+    "DIRECTORY_LIMIT",
+    "GENRE_LIMIT",
+    "HelpScreen",
+    "HistoryScreen",
+    "NavigationTable",
+    "PyodeApp",
+    "SearchScreen",
+    "StationTable",
+]
 
 log = logging.getLogger(__name__)
 
@@ -61,85 +85,39 @@ NARROW_WIDTH = 68
 SHORT_HEIGHT = 20
 
 
+def _truncate_cells(text: str, limit: int) -> str:
+    """Truncate `text` to at most `limit` terminal cells, adding an ellipsis."""
+    if cell_len(text) <= limit:
+        return text
+    if limit <= 1:
+        return "…"[:limit]
+    budget = limit - 1
+    out: list[str] = []
+    used = 0
+    for ch in text:
+        width = cell_len(ch)
+        if used + width > budget:
+            break
+        out.append(ch)
+        used += width
+    return "".join(out) + "…"
+
+
 def _row(station: Station, width: int) -> str:
     """Lay a station out as one fixed-width line.
 
-    The list owns its own column arithmetic so names truncate rather than
-    growing the table past its pane and summoning a scrollbar.
+    The list owns its own column arithmetic (in display cells, so CJK and emoji
+    align too) so names truncate rather than growing the table past its pane
+    and summoning a scrollbar.
     """
     mark = "♥ " if station.favorite else "  "
     quality = station.quality
-    room = max(4, width - len(mark) - len(quality) - 1)
-    name = station.name if len(station.name) <= room else f"{station.name[: room - 1]}…"
-    gap = max(1, width - len(mark) - len(name) - len(quality))
+    mark_w = cell_len(mark)
+    quality_w = cell_len(quality)
+    room = max(4, width - mark_w - quality_w - 1)
+    name = _truncate_cells(station.name, room)
+    gap = max(1, width - mark_w - cell_len(name) - quality_w)
     return f"{mark}{name}{' ' * gap}{quality}"
-
-
-class NavigationTable(DataTable):
-    """Handle list motions locally, leaving Input editing untouched."""
-
-    def on_key(self, event: events.Key) -> None:
-        action = table_action(event.key, self.app.keymap, search=self.id != "station-table")
-        if action is None:
-            return
-        event.stop()
-        event.prevent_default()
-        if action == "cursor_up":
-            self.action_cursor_up()
-        elif action == "cursor_down":
-            self.action_cursor_down()
-        elif action == "play":
-            self.app.action_play()
-        elif action == "stop":
-            self.app.action_stop()
-
-
-class HelpScreen(ModalScreen):
-    BINDINGS = [Binding("escape", "dismiss", "Close")]
-
-    def compose(self) -> ComposeResult:
-        with VerticalScroll(id="help-box"):
-            yield Static(help_text(self.app.keymap))
-
-
-class HistoryScreen(ModalScreen):
-    """Recently heard tracks, newest first."""
-
-    BINDINGS = [
-        Binding("escape", "dismiss", "Close", show=False),
-        Binding("c", "copy", "Copy", show=False),
-    ]
-
-    def __init__(self, history: TrackHistory) -> None:
-        super().__init__()
-        self._tracks = history.recent()
-
-    def compose(self) -> ComposeResult:
-        with Vertical(id="history-box"):
-            yield Label("TRACK HISTORY", classes="eyebrow")
-            yield NavigationTable(id="history", cursor_type="row")
-            yield Static("", id="history-status")
-
-    def on_mount(self) -> None:
-        table = self.query_one("#history", DataTable)
-        table.add_columns("Time", "Title", "Station")
-        for track in self._tracks:
-            table.add_row(track.when(), track.title, track.station)
-        self.query_one("#history-status", Static).update(
-            "Enter or c copies the highlighted title. Escape closes."
-            if self._tracks
-            else "No tracks yet. Titles appear here as stations announce them."
-        )
-        table.focus()
-
-    def action_copy(self) -> None:
-        row = self.query_one("#history", DataTable).cursor_row
-        if 0 <= row < len(self._tracks):
-            self.app.copy_title(self._tracks[row].title)
-
-    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
-        event.stop()
-        self.action_copy()
 
 
 def _native_copy(text: str) -> bool:
@@ -154,7 +132,14 @@ def _native_copy(text: str) -> bool:
         if shutil.which(command[0]) is None:
             continue
         try:
-            subprocess.run(command, input=text.encode(), check=True, timeout=2)
+            subprocess.run(
+                command,
+                input=text.encode(),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=1,
+            )
         except (OSError, subprocess.SubprocessError):
             continue
         return True
@@ -175,230 +160,6 @@ class StationTable(NavigationTable):
 
     def on_resize(self) -> None:
         self.post_message(self.Resized())
-
-
-@dataclass
-class _Level:
-    """One level of the directory dialog: what the table is showing."""
-
-    title: str
-    kind: str  # "menu", "stations", "tags" or "countries"
-    items: list = field(default_factory=list)
-    cursor: int = 0  # restored when coming back to this level
-
-
-# The dialog's opening menu: label and what choosing it does.
-BROWSE_MENU = (
-    ("Popular stations", "popular"),
-    ("Top voted", "voted"),
-    ("By genre…", "tags"),
-    ("By country…", "countries"),
-)
-
-DIRECTORY_LIMIT = 60  # stations per list; enough to choose from, quick to fetch
-GENRE_LIMIT = 100
-
-
-class SearchScreen(ModalScreen[int]):
-    """Browse or search the directory and add stations to the library.
-
-    The table shows one level at a time, kept on a stack: the menu at the
-    bottom, then whatever was opened from it.  Enter opens a level or adds a
-    station, and Escape goes back one level before it closes the dialog.
-    Space plays the highlighted station as a preview; the app decides what to
-    play once the dialog closes (see `PyodeApp.end_preview`).
-    """
-
-    BINDINGS = [
-        Binding("escape", "back", "Back", show=False),
-        Binding("down", "focus_results", show=False),
-        # Space reaches the screen only from the list: the search box types it.
-        Binding("space", "preview", "Listen", show=False),
-    ]
-
-    def __init__(self, api: RadioBrowser, library: StationLibrary) -> None:
-        super().__init__()
-        self._api = api
-        self._library = library
-        self._levels = [_Level("Browse the directory", "menu", list(BROWSE_MENU))]
-        self._added = 0
-
-    def compose(self) -> ComposeResult:
-        with Vertical(id="search-box"):
-            yield Label("THE DIRECTORY", classes="eyebrow")
-            yield Input(placeholder="Search by station name or tag, or browse below")
-            yield NavigationTable(id="results", cursor_type="row")
-            yield Static("", id="search-status")
-
-    def on_mount(self) -> None:
-        self._show_level()
-        self.query_one(Input).focus()
-
-    @property
-    def _level(self) -> _Level:
-        return self._levels[-1]
-
-    def _status(self, message: str) -> None:
-        self.query_one("#search-status", Static).update(message)
-
-    def _show_level(self, message: str = "") -> None:
-        """Show the top level, with a status line saying what Enter will do."""
-        level = self._level
-        table = self.query_one("#results", DataTable)
-        table.clear(columns=True)
-        if level.kind == "menu":
-            table.add_column("Browse")
-            for label, _action in level.items:
-                table.add_row(label)
-            hint = "Type a search and press Enter, or choose a list."
-        elif level.kind == "stations":
-            table.add_columns("Station", "Country", "Quality")
-            for station in level.items:
-                table.add_row(station.name, station.country, station.quality)
-            hint = "Space listens, Enter adds. Escape goes back."
-            if not level.items:
-                hint = "Nothing found. Escape goes back."
-        else:
-            table.add_columns("Genre" if level.kind == "tags" else "Country", "Stations")
-            for item in level.items:
-                table.add_row(item.name, str(item.station_count))
-            hint = "Enter lists its stations. Escape goes back."
-        if level.items:
-            table.move_cursor(row=min(level.cursor, len(level.items) - 1))
-        prefix = "" if level.kind == "menu" else f"{level.title}. "
-        self._status(message or f"{prefix}{hint}")
-
-    def _open(self, level: _Level, message: str = "") -> None:
-        self._level.cursor = self.query_one("#results", DataTable).cursor_row
-        self._levels.append(level)
-        self._show_level(message)
-        self.query_one("#results", DataTable).focus()
-
-    # -- searching ----------------------------------------------------------
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        query = event.value.strip()
-        if query:
-            self._search(query)
-
-    @work(exclusive=True, group="directory")
-    async def _search(self, query: str) -> None:
-        self._status(f"Searching for {query}…")
-        message = ""
-        try:
-            found = await self._api.search(name=query, limit=DIRECTORY_LIMIT)
-            if not found:
-                # A word that finds nothing as a name is usually a genre.
-                found = await self._api.search(tag=query, limit=DIRECTORY_LIMIT)
-                if found:
-                    message = f"No station named {query}. Showing the {query} tag instead."
-        except RadioBrowserError as exc:
-            self._status(str(exc))
-            return
-        # A new search replaces whatever was being browsed, so Escape leads
-        # straight back to the menu rather than through old results.
-        del self._levels[1:]
-        if not found:
-            message = f"Nothing found for {query}. Escape goes back."
-        self._open(_Level(f"Results for {query}", "stations", found), message)
-
-    # -- browsing -----------------------------------------------------------
-
-    @work(exclusive=True, group="directory")
-    async def _browse(self, title: str, kind: str, fetch) -> None:
-        self._status(f"Loading {title.lower().rstrip('…')}…")
-        try:
-            items = await fetch()
-        except RadioBrowserError as exc:
-            self._status(str(exc))
-            return
-        self._open(_Level(title, kind, items))
-
-    def _choose(self, row: int) -> None:
-        level = self._level
-        if not 0 <= row < len(level.items):
-            return
-        item = level.items[row]
-        api = self._api
-        if level.kind == "stations":
-            self._add(item)
-        elif level.kind == "menu":
-            label, action = item
-            if action == "popular":
-                self._browse(label, "stations", lambda: api.top_clicked(DIRECTORY_LIMIT))
-            elif action == "voted":
-                self._browse(label, "stations", lambda: api.top_voted(DIRECTORY_LIMIT))
-            elif action == "tags":
-                self._browse("Genres", "tags", lambda: api.tags(limit=GENRE_LIMIT))
-            elif action == "countries":
-                self._browse("Countries", "countries", self._countries)
-        elif level.kind == "tags":
-            self._browse(
-                item.name,
-                "stations",
-                lambda: api.search(tag=item.name, tag_exact=True, limit=DIRECTORY_LIMIT),
-            )
-        elif level.kind == "countries":
-            self._browse(
-                item.name,
-                "stations",
-                lambda: api.search(country_code=item.code, limit=DIRECTORY_LIMIT),
-            )
-
-    async def _countries(self) -> list:
-        # Alphabetical is what anyone scanning for a country expects; empty
-        # entries and ones without a code to search by are left out.
-        countries = await self._api.countries()
-        usable = [c for c in countries if c.code and c.station_count]
-        return sorted(usable, key=lambda c: c.name.casefold())
-
-    def _add(self, station: Station) -> None:
-        try:
-            with self._library.editing():
-                added = self._library.add(station)
-        except OSError as exc:
-            self._status(f"Could not save {station.name}: {exc}")
-            return
-        if not added:
-            self._status(f"{station.name} is already in your library.")
-            return
-        self._added += 1
-        self._status(f"Added {station.name}.")
-
-    # -- keys ---------------------------------------------------------------
-
-    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
-        event.stop()
-        self._choose(event.cursor_row)
-
-    def action_focus_results(self) -> None:
-        # Down from the search box moves into the list, as it would in a
-        # menu; Input has no use for it.
-        self.query_one("#results", DataTable).focus()
-
-    def action_preview(self) -> None:
-        level = self._level
-        row = self.query_one("#results", DataTable).cursor_row
-        if level.kind != "stations" or not 0 <= row < len(level.items):
-            return
-        station = level.items[row]
-        previewing = self.app.previewing
-        if previewing is not None and previewing.key == station.key:
-            self.app.stop_preview()
-            self._status(f"Stopped {station.name}.")
-            return
-        self.app.start_preview(station)
-        self._status(f"Listening to {station.name}. Enter adds it; Space stops.")
-
-    def action_back(self) -> None:
-        if len(self._levels) == 1:
-            self.app.end_preview()
-            self.dismiss(self._added)
-            return
-        self.workers.cancel_group(self, "directory")
-        self._levels.pop()
-        self._show_level()
-        self.query_one("#results", DataTable).focus()
 
 
 class PyodeApp(App[None]):
@@ -472,6 +233,18 @@ class PyodeApp(App[None]):
         self._sleep_base: int | None = None
         self._recording: recorder.Recording | None = None
         self._cue_error = False
+
+    def notify(
+        self,
+        message: str,
+        *,
+        title: str = "",
+        severity: SeverityLevel = "information",
+        timeout: float | None = None,
+        markup: bool = False,
+    ) -> None:
+        """Show a toast without parsing station names or track titles as markup."""
+        super().notify(message, title=title, severity=severity, timeout=timeout, markup=markup)
 
     # -- layout -----------------------------------------------------------
 
@@ -555,7 +328,7 @@ class PyodeApp(App[None]):
         table.clear(columns=True)
         table.add_column("Station", width=width)
         for station in self._visible:
-            table.add_row(_row(station, width))
+            table.add_row(Text(_row(station, width)))
         if self._visible:
             table.move_cursor(row=max(0, min(keep, len(self._visible) - 1)))
         self._sync_dial()
@@ -649,7 +422,8 @@ class PyodeApp(App[None]):
         reconnecting = self._reconnect_timer is not None
         self.query_one(NowPlaying).update(status, station, self._notice)
         self._media.update(
-            mediacontrols.describe(status, station.name if station else None), status.volume
+            mediacontrols.describe(status, station.name if station else None),
+            0 if status.muted else status.volume,
         )
         self.query_one(ControlBar).update(status, station, reconnecting=reconnecting)
         self.query_one(TopBar).update(
@@ -1030,6 +804,8 @@ class PyodeApp(App[None]):
 
     def _media_volume(self, value: int) -> None:
         self._wake()
+        if value > 0 and self.player.status.muted:
+            self.player.toggle_mute()
         self.player.set_volume(value)
         self._save_volume_later()
 
@@ -1290,6 +1066,37 @@ class PyodeApp(App[None]):
         if self._visible:
             self.query_one("#station-table", StationTable).focus()
         self.notify(f"Restored {station.name}.")
+
+    def action_edit_library(self) -> None:
+        """Open stations.csv in the user's editor and reload on return."""
+        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+        if not editor:
+            self.notify("Set $EDITOR or $VISUAL to edit stations.csv.")
+            return
+        try:
+            command = shlex.split(editor)
+        except ValueError as exc:
+            self.notify(f"Could not parse editor command: {exc}", severity="error")
+            return
+        if not command:
+            self.notify("Set $EDITOR or $VISUAL to edit stations.csv.")
+            return
+        if not self.library.path.exists():
+            try:
+                self.library.save()
+            except OSError as exc:
+                self.notify(f"Could not create {self.library.path.name}: {exc}", severity="error")
+                return
+        try:
+            with self.suspend():
+                subprocess.run([*command, str(self.library.path)], check=False)
+        except SuspendNotSupported:
+            self.notify("Cannot open an editor in this terminal.", severity="error")
+            return
+        except OSError as exc:
+            self.notify(f"Could not start {command[0]}: {exc}", severity="error")
+            return
+        self._poll_library()
 
     def action_toggle_visualiser(self) -> None:
         self._visualiser = not self._visualiser

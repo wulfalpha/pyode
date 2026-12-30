@@ -152,3 +152,16 @@ async def test_volume_from_the_system_reaches_the_player(app, player, media):
         await pilot.pause(0.2)
         assert player.status.volume == 35
         assert media[0].volume == 35
+
+
+async def test_muting_reports_zero_volume_and_raising_volume_unmutes(app, player, media):
+    async with app.run_test() as pilot:
+        await pilot.press("m")
+        await pilot.pause(0.2)
+        assert player.status.muted is True
+        assert media[0].volume == 0
+        media[0].press("set_volume", 45)
+        await pilot.pause(0.2)
+        assert player.status.muted is False
+        assert player.status.volume == 45
+        assert media[0].volume == 45

@@ -4,20 +4,18 @@ A simple terminal internet radio player: a Textual TUI over libmpv, with a
 station library kept in a plain CSV file and discovery via
 [radio-browser.info](https://www.radio-browser.info/).
 
-![pyode playing SomaFM Groove Salad](docs/screenshot.png)
+![pyode playing SomaFM Groove Salad](https://raw.githubusercontent.com/wulfalpha/pyode/main/docs/screenshot.png)
 
 Stations on the left, what is on air on the right, and a signal meter that
 reads the decoded stream — so it keeps moving even when you have it muted.
 
-## Status
+## Features
 
-Complete and usable.
-
-- [x] Phase 1 — player core (libmpv, ICY metadata, volume, error reporting)
-- [x] Phase 2 — CSV station library (atomic writes, spreadsheet-safe)
-- [x] Phase 3 — radio-browser.info API client
-- [x] Phase 4 — Textual UI
-- [x] Phase 5 — CLI polish
+- **Plain CSV library** — edit stations in your spreadsheet or `$EDITOR` (`e`), with live reload and atomic conflict-safe saves.
+- **Built-in discovery** — browse and search [radio-browser.info](https://www.radio-browser.info/) with live preview before adding.
+- **Resilient streaming** — automatic reconnect with backoff, stale-URL repair, and legacy SHOUTcast v1 (`ICY 200 OK`) relay.
+- **Recording & track history** — lossless stream recording (`r`) with `.cue` sheets, retroactive single-track capture (`R`), and a searchable track log (`t`).
+- **Desktop integration** — sleep timer with fade-out (`z`), plus Now Playing and media keys on macOS, Linux (MPRIS), and Windows.
 
 ## Installation
 
@@ -162,6 +160,7 @@ needle marks where the playing station falls in your library.
 | `F` (Shift+f) | Toggle favourites-only / all stations |
 | `d` | Remove it from the library |
 | `u` | Undo the last removal, restoring its position |
+| `e` | Open `stations.csv` in `$EDITOR` / `$VISUAL` |
 | `+` / `-` | Volume |
 | `m` | Mute |
 | `t` | Track history |
@@ -338,8 +337,8 @@ uv run pyode --silent --seconds 10 --play <stream-url>   # decode without an aud
 Build and check an installed release (requires network access for dependencies):
 
 ```bash
-uv build --out-dir dist/0.7.0-radio
-uv run python scripts/check_install.py dist/0.7.0-radio
+uv build --out-dir dist/0.7.1-radio
+uv run python scripts/check_install.py dist/0.7.1-radio
 ```
 
 See [the release procedure](docs/releasing.md) for PyPI setup and publishing.

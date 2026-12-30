@@ -197,12 +197,12 @@ class NowPlaying(Vertical):
 
     def compose(self):
         yield Label("NOW PLAYING", classes="eyebrow")
-        yield Static("Nothing playing", id="np-title")
-        yield Static("", id="np-station")
-        yield Static("", id="np-detail")
+        yield Static("Nothing playing", id="np-title", markup=False)
+        yield Static("", id="np-station", markup=False)
+        yield Static("", id="np-detail", markup=False)
         yield Label("TAGS", classes="eyebrow", id="np-tags-label")
-        yield Static("", id="np-tags")
-        yield Static("", id="np-error")
+        yield Static("", id="np-tags", markup=False)
+        yield Static("", id="np-error", markup=False)
 
     def update(self, status: PlayerStatus, station: Station | None, notice: str = "") -> None:
         """Show the status; a `notice` (such as a pending reconnect) replaces the error."""
@@ -251,7 +251,7 @@ class ControlBar(Horizontal):
 
     def compose(self):
         yield Static("□ Off air", id="transport")
-        yield Static("", id="ctl-station")
+        yield Static("", id="ctl-station", markup=False)
         yield Static("", id="ctl-volume")
         yield Static(footer_text(self.keymap), id="ctl-keys")
 

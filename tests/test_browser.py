@@ -298,3 +298,69 @@ async def test_exact_tag_matching_is_opt_in():
     assert "tagExact" not in queries[0]
     assert queries[1]["tagExact"] == "true"
     assert "tagExact" not in queries[2]
+
+
+# -- mirror failover ----------------------------------------------------------
+
+
+async def test_unreachable_mirror_fails_over_and_promotes_healthy_mirror(monkeypatch):
+    monkeypatch.setattr(
+        "pyode.browser._resolve_mirrors",
+        lambda: ["bad.api.radio-browser.info", "good.api.radio-browser.info"],
+    )
+    monkeypatch.setattr("pyode.browser.random.shuffle", lambda items: None)
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.host)
+        if request.url.host == "bad.api.radio-browser.info":
+            raise httpx.ConnectError("down")
+        return httpx.Response(200, json=[STATION_ROW])
+
+    api = RadioBrowser(client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    stations = await api.search(name="jazz")
+    assert len(stations) == 1
+    assert seen == ["bad.api.radio-browser.info", "good.api.radio-browser.info"]
+    assert await api.base_url() == "https://good.api.radio-browser.info"
+
+    # Subsequent calls go straight to the promoted healthy mirror.
+    await api.search(name="blues")
+    assert seen == [
+        "bad.api.radio-browser.info",
+        "good.api.radio-browser.info",
+        "good.api.radio-browser.info",
+    ]
+
+
+async def test_server_error_fails_over_to_fallback_mirror(monkeypatch):
+    monkeypatch.setattr(
+        "pyode.browser._resolve_mirrors",
+        lambda: ["flaky.api.radio-browser.info", "ok.api.radio-browser.info"],
+    )
+    monkeypatch.setattr("pyode.browser.random.shuffle", lambda items: None)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "flaky.api.radio-browser.info":
+            return httpx.Response(503, text="overloaded")
+        return httpx.Response(200, json=[STATION_ROW])
+
+    api = RadioBrowser(client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert len(await api.search()) == 1
+
+
+async def test_client_error_does_not_fail_over(monkeypatch):
+    monkeypatch.setattr(
+        "pyode.browser._resolve_mirrors",
+        lambda: ["first.api.radio-browser.info", "second.api.radio-browser.info"],
+    )
+    monkeypatch.setattr("pyode.browser.random.shuffle", lambda items: None)
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.host)
+        return httpx.Response(404, text="not found")
+
+    api = RadioBrowser(client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    with pytest.raises(RadioBrowserError, match="404"):
+        await api.search()
+    assert seen == ["first.api.radio-browser.info"]

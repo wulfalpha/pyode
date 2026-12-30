@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.7.1
+
+### Added
+
+- Press `e` to open `stations.csv` in `$VISUAL` or `$EDITOR` directly from
+  pyode, reloading any changes immediately on return.
+
+### Fixed
+
+- Station names and track titles containing square brackets (such as `[Live]`
+  or `[/]`) are no longer parsed as Rich markup, preventing garbled labels or
+  crashes.
+- Wide Unicode characters (CJK and emoji) in station names now align to exact
+  terminal cell widths rather than overflowing the station list.
+- Clipboard tools (`xclip`, `xsel`, `wl-copy`, `pbcopy`, `clip`) now discard
+  stdout/stderr so errors over SSH cannot corrupt the terminal UI.
+- `radio-browser.info` requests now fail over to another discovered mirror (or
+  the default mirror) when the selected mirror is unreachable or returns a 5xx
+  error.
+- Desktop media panels (MPRIS) now report volume `0` while muted, and raising
+  the panel volume slider unmutes playback.
+
+### Packaging
+
+- Bumped `uv_build` to `>=0.14.0,<0.15.0` so source distributions use POSIX
+  PAX tar headers rather than deprecated GNU tar headers.
+- Fixed the README screenshot link for PyPI and added the Changelog URL to
+  project metadata.
+
 ## 0.7.0
 
 ### Added

@@ -4,10 +4,12 @@
 import pytest
 from textual.widgets import DataTable, Input, Static
 
-from pyode.app import PyodeApp, SearchScreen, StationTable, _row
+from pyode.app import PyodeApp, SearchScreen, StationTable, _native_copy, _row
 from pyode.player import PlayerState
 from pyode.stations import StationLibrary
 from pyode.widgets import ControlBar, DialRule, SignalMeter, _volume_readout
+
+real_native_copy = _native_copy
 
 
 @pytest.fixture
@@ -426,7 +428,7 @@ async def test_rows_match_the_pane_width_at_any_terminal_size(library, player, a
         table = pilot.app.query_one("#station-table", StationTable)
         column = next(iter(table.columns.values()))
         assert column.width == table.size.width
-        assert len(table.get_row_at(0)[0]) == table.size.width
+        assert len(str(table.get_row_at(0)[0])) == table.size.width
 
 
 async def test_quality_stays_visible_when_the_pane_is_narrow(library, player, api):
@@ -434,7 +436,7 @@ async def test_quality_stays_visible_when_the_pane_is_narrow(library, player, ap
     async with app.run_test(size=(72, 22)) as pilot:
         await pilot.pause()
         table = pilot.app.query_one("#station-table", StationTable)
-        assert table.get_row_at(0)[0].rstrip().endswith("128k")
+        assert str(table.get_row_at(0)[0]).rstrip().endswith("128k")
 
 
 async def test_narrow_terminals_drop_the_metadata_pane(library, player, api):
@@ -500,7 +502,7 @@ async def test_search_typing_and_results_do_not_control_player(library, player, 
         await pilot.press("slash", "h", "j", "k", "l", "space", "d", "f", "q")
         screen = app.screen
         assert screen.query_one(Input).value == "hjkl dfq"
-        from pyode.app import _Level
+        from pyode.screens import _Level
 
         table = screen.query_one("#results", DataTable)
         screen._open(_Level("Test", "stations", list(library)))
@@ -1006,7 +1008,7 @@ async def test_history_screen_lists_newest_first_and_copies(app, player, clipboa
         await pilot.press("t")
         assert isinstance(app.screen, HistoryScreen)
         table = app.screen.query_one("#history", DataTable)
-        assert table.get_row_at(0)[1] == "Second"
+        assert str(table.get_row_at(0)[1]) == "Second"
         await pilot.press("down", "enter")
         assert clipboard[-1] == "First"
         await pilot.press("up", "c")
@@ -1249,7 +1251,7 @@ async def _settle(pilot, screen):
 
 def _rows(screen):
     table = screen.query_one("#results", DataTable)
-    return [table.get_row_at(index)[0] for index in range(table.row_count)]
+    return [str(table.get_row_at(index)[0]) for index in range(table.row_count)]
 
 
 async def test_the_directory_opens_on_the_browse_menu(app):
@@ -1515,3 +1517,104 @@ async def test_an_added_preview_removed_meanwhile_falls_back(library, player):
         await pilot.press("escape", "escape")
         assert player.calls[-1] == ("play", library[0].url, library[0].name)
         assert app._playing_key == library[0].key
+
+
+# -- wide characters, markup safety, clipboard & editor ----------------------
+
+
+def test_row_aligns_wide_unicode_names_by_cell_width():
+    from rich.cells import cell_len
+
+    from pyode.stations import Station
+
+    station = Station(
+        "東京ジャズ放送局ライブストリーム", "https://example.invalid/jp", codec="MP3", bitrate=128
+    )
+    rendered = _row(station, 30)
+    assert cell_len(rendered) == 30
+    assert rendered.endswith("MP3 128k")
+
+
+async def test_brackets_in_names_and_titles_do_not_parse_as_markup(tmp_path, player, api):
+    from pyode.stations import Station
+
+    station = Station("[red]Radio [/]", "https://example.invalid/r", codec="MP3", bitrate=128)
+    library = StationLibrary([station], path=tmp_path / "stations.csv")
+    app = PyodeApp(library=library, player=player, api=api)
+    async with app.run_test() as pilot:
+        app._timer.stop()
+        await pilot.press("p")
+        _announce(app, player, "Artist - Song [/] [bold]Remix")
+        await pilot.press("c")  # toast also contains [/]
+        await pilot.press("t")  # history table also contains [/]
+        await pilot.pause()
+        table = app.screen.query_one("#history", DataTable)
+        assert str(table.get_row_at(0)[1]) == "Artist - Song [/] [bold]Remix"
+        assert str(table.get_row_at(0)[2]) == "[red]Radio [/]"
+
+
+def test_native_copy_discards_stdio(monkeypatch):
+    import subprocess
+
+    from pyode import app as app_mod
+
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+
+    monkeypatch.setattr(app_mod.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(app_mod.subprocess, "run", fake_run)
+    assert real_native_copy("hello") is True
+    assert calls[0][1]["stdout"] is subprocess.DEVNULL
+    assert calls[0][1]["stderr"] is subprocess.DEVNULL
+
+
+async def test_edit_library_suspends_and_reloads_external_changes(
+    library, player, api, monkeypatch
+):
+    import contextlib
+
+    from pyode import app as app_mod
+    from pyode.stations import Station
+
+    library.save()
+    monkeypatch.setenv("VISUAL", "fake-editor --wait")
+    ran = []
+
+    def fake_run(cmd, **kwargs):
+        ran.append(cmd)
+        # Simulate the user appending a station in their editor.
+        updated = StationLibrary.load(library.path)
+        updated.add(Station("Edited In", "https://example.invalid/edited"))
+        updated.save()
+
+    monkeypatch.setattr(app_mod.subprocess, "run", fake_run)
+    app = PyodeApp(library=library, player=player, api=api)
+    monkeypatch.setattr(app, "suspend", contextlib.nullcontext)
+    async with app.run_test() as pilot:
+        await pilot.press("e")
+        await pilot.pause()
+        assert ran == [["fake-editor", "--wait", str(library.path)]]
+        assert any(s.name == "Edited In" for s in app.library)
+
+
+async def test_edit_library_handles_unsupported_suspend(library, player, api, monkeypatch):
+    monkeypatch.setenv("EDITOR", "fake-editor")
+    app = PyodeApp(library=library, player=player, api=api)
+    async with app.run_test() as pilot:
+        notices = []
+        app.notify = lambda message, **kwargs: notices.append(message)
+        await pilot.press("e")
+        assert any("Cannot open an editor" in note for note in notices)
+
+
+async def test_edit_library_reports_missing_editor(library, player, api, monkeypatch):
+    monkeypatch.delenv("VISUAL", raising=False)
+    monkeypatch.delenv("EDITOR", raising=False)
+    app = PyodeApp(library=library, player=player, api=api)
+    async with app.run_test() as pilot:
+        notices = []
+        app.notify = lambda message, **kwargs: notices.append(message)
+        await pilot.press("e")
+        assert any("$EDITOR" in note for note in notices)
