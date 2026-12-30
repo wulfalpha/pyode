@@ -32,6 +32,7 @@ CONTROLS = (
     Control("plus,equals_sign", "volume(5)", "Louder", "+ / ="),
     Control("minus", "volume(-5)", "Quieter", "-"),
     Control("t", "history", "Track history", "t"),
+    Control("T", "themes", "Choose theme", "T"),
     Control("z", "sleep", "Sleep timer", "z"),
     Control("r", "record", "Record / stop recording", "r"),
     Control("R", "record_track", "Record this track, from its start", "R"),
@@ -77,6 +78,7 @@ def help_text(keymap: str) -> str:
             "Space listens to the highlighted station before adding it.",
             "Escape goes back a level; Down or Tab moves into the list.",
             "History: Enter or c copies the highlighted title.",
+            "Themes: move to preview live; Enter saves, Escape cancels.",
             "j/k move through results in Vim mode. Typing edits the search.",
             "Escape closes dialogs. Playback controls apply to the main screen.",
         ]

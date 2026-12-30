@@ -32,7 +32,7 @@ from textual.screen import ModalScreen
 from textual.timer import Timer
 from textual.widgets import DataTable, Label, Static
 
-from pyode import mediacontrols, recorder
+from pyode import mediacontrols, recorder, themes
 from pyode.browser import RadioBrowser, RadioBrowserError
 from pyode.config import Preferences
 from pyode.history import TrackHistory
@@ -46,6 +46,7 @@ from pyode.screens import (
     HistoryScreen,
     NavigationTable,
     SearchScreen,
+    ThemeScreen,
 )
 from pyode.sleep import SleepTimer, next_step
 from pyode.stations import LibraryConflictError, Station, StationLibrary
@@ -61,6 +62,7 @@ __all__ = [
     "PyodeApp",
     "SearchScreen",
     "StationTable",
+    "ThemeScreen",
 ]
 
 log = logging.getLogger(__name__)
@@ -182,8 +184,16 @@ class PyodeApp(App[None]):
         save_history: bool = True,
         media_controls: bool = True,
         sleep_minutes: float | None = None,
+        theme: str = themes.DEFAULT_THEME,
+        themes_dir: Path | None = None,
     ) -> None:
         super().__init__()
+        self._themes_dir = themes_dir
+        entries, self._theme_warnings = self._register_themes()
+        matched = next((e for e in entries if e.name.casefold() == theme.strip().casefold()), None)
+        self._missing_theme = theme if matched is None else ""
+        self._theme_name = matched.name if matched is not None else themes.DEFAULT_THEME
+        self.theme = self._theme_name
         self.library = library if library is not None else StationLibrary.load()
         self.history = history if history is not None else TrackHistory.load(persist=save_history)
         self._history_error = False
@@ -233,6 +243,14 @@ class PyodeApp(App[None]):
         self._sleep_base: int | None = None
         self._recording: recorder.Recording | None = None
         self._cue_error = False
+
+    def _register_themes(self) -> tuple[list[themes.ThemeEntry], list[str]]:
+        """Load custom and radio themes and register them with Textual."""
+        entries, warnings = themes.all_themes(self._themes_dir)
+        for entry in entries:
+            if entry.group != "builtin":
+                self.register_theme(entry.theme)
+        return entries, warnings
 
     def notify(
         self,
@@ -287,6 +305,13 @@ class PyodeApp(App[None]):
             ),
             enabled=self._media_controls,
         )
+        if self._missing_theme:
+            self.notify(
+                f"Theme {self._missing_theme!r} not found; using {themes.DEFAULT_THEME}.",
+                severity="warning",
+            )
+        for warning in self._theme_warnings:
+            self.notify(f"Skipped theme {warning}", title="Themes", severity="warning")
         if self._sleep_minutes:
             self._set_sleep(self._sleep_minutes)
         if self._autoplay is not None:
@@ -605,7 +630,11 @@ class PyodeApp(App[None]):
             return
         try:
             Preferences(
-                self.keymap, self._resting_volume, self._visualiser, self.history.persist
+                self.keymap,
+                self._resting_volume,
+                self._visualiser,
+                self.history.persist,
+                self._theme_name,
             ).save(self._config_path)
         except OSError as exc:
             if report:
@@ -629,6 +658,20 @@ class PyodeApp(App[None]):
 
     def action_history(self) -> None:
         self.push_screen(HistoryScreen(self.history))
+
+    def action_themes(self) -> None:
+        entries, warnings = self._register_themes()
+        for warning in warnings:
+            self.notify(f"Skipped theme {warning}", title="Themes", severity="warning")
+        self.push_screen(ThemeScreen(entries, self._theme_name), self._after_theme)
+
+    def _after_theme(self, chosen: str | None) -> None:
+        if chosen is None:
+            return
+        self._theme_name = chosen
+        self.theme = chosen
+        self._save_preferences()
+        self.notify(f"Theme: {chosen}.")
 
     def action_copy_title(self) -> None:
         title = self.player.status.now_playing.title if self._playing_key else ""

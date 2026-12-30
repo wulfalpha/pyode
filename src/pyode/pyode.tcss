@@ -1,24 +1,22 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* pyode -- the look of an illuminated receiver dial.
  *
- * Three colour roles, kept strictly apart:
- *   paper  - content you read (station names, track titles)
- *   dial   - tungsten amber: chrome, labels, selection. What you chose.
- *   signal - cold cyan: live signal only. What is arriving down the wire.
- * Nothing but the meter and the on-air lamp may use $signal.
+ * Colour roles come from the active Textual theme (default: `receiver`):
+ *   $background  - main cabinet
+ *   $surface     - modals and hover
+ *   $panel       - dividers, dial ticks, flatline, scrollbar
+ *   $foreground  - content you read (station names, track titles)
+ *   $text-muted  - hints and off-air chrome
+ *   $primary     - dial: chrome, labels, selection. What you chose.
+ *   $secondary   - muted dial: eyebrows, tags, borders.
+ *   $accent      - live signal only. What is arriving down the wire.
+ *   $error       - recording indicator and stream errors.
+ * Nothing but the meter and the on-air lamp may use $accent.
  */
 
-$cabinet: #14120F;
-$shelf: #1C1916;
-$paper: #EDE4D3;
-$dial: #E8A33D;
-$dial-dim: #8A6A3A;
-$signal: #5FD4D0;
-$quiet: #6B635A;
-
 Screen {
-    background: $cabinet;
-    color: $paper;
+    background: $background;
+    color: $foreground;
     layout: vertical;
 }
 
@@ -26,37 +24,37 @@ Screen {
 
 TopBar {
     height: 1;
-    background: $cabinet;
-    color: $dial;
+    background: $background;
+    color: $primary;
     padding: 0 1;
 }
 
 TopBar #wordmark {
     text-style: bold;
-    color: $dial;
+    color: $primary;
     width: 1fr;
 }
 
 TopBar #rec {
     width: auto;
-    color: #D8734A;
+    color: $error;
     text-style: bold;
     margin-right: 2;
 }
 
 TopBar #sleep {
     width: auto;
-    color: $dial;
+    color: $primary;
     margin-right: 2;
 }
 
 TopBar #lamp {
     width: auto;
-    color: $quiet;
+    color: $text-muted;
 }
 
 TopBar #lamp.live {
-    color: $signal;
+    color: $accent;
     text-style: bold;
 }
 
@@ -73,49 +71,49 @@ TopBar #lamp.live {
 }
 
 #stations-empty {
-    color: $quiet;
+    color: $text-muted;
     padding: 1 0;
 }
 
 #stations DataTable {
     height: 1fr;
-    background: $cabinet;
-    color: $paper;
+    background: $background;
+    color: $foreground;
     overflow-x: hidden;
     scrollbar-size-horizontal: 0;
     scrollbar-size-vertical: 1;
-    scrollbar-background: $cabinet;
-    scrollbar-color: #2E2820;
+    scrollbar-background: $background;
+    scrollbar-color: $panel;
 }
 
 #stations DataTable:focus {
-    background: $cabinet;
+    background: $background;
     background-tint: 0%;
 }
 
 #stations DataTable > .datatable--header {
-    background: $cabinet;
-    color: $dial-dim;
+    background: $background;
+    color: $secondary;
     text-style: none;
 }
 
 #stations DataTable > .datatable--cursor {
-    background: $dial;
-    color: $cabinet;
+    background: $primary;
+    color: $background;
     text-style: bold;
 }
 
 #stations DataTable > .datatable--hover {
-    background: $shelf;
+    background: $surface;
 }
 
 DialRule {
     width: 3;
 }
 
-DialRule > .dial--tick { color: #2E2820; }
-DialRule > .dial--major { color: $dial-dim; }
-DialRule > .dial--needle { color: $dial; text-style: bold; }
+DialRule > .dial--tick { color: $panel; }
+DialRule > .dial--major { color: $secondary; }
+DialRule > .dial--needle { color: $primary; text-style: bold; }
 
 #right {
     width: 3fr;
@@ -148,45 +146,45 @@ NowPlaying {
     /* Only appears when the pane is cramped, but Textual's default is bright
        blue and would be the loudest thing on the screen. */
     scrollbar-size-vertical: 1;
-    scrollbar-background: $cabinet;
-    scrollbar-background-hover: $cabinet;
-    scrollbar-background-active: $cabinet;
-    scrollbar-color: #2E2820;
-    scrollbar-color-hover: $dial-dim;
-    scrollbar-color-active: $dial;
+    scrollbar-background: $background;
+    scrollbar-background-hover: $background;
+    scrollbar-background-active: $background;
+    scrollbar-color: $panel;
+    scrollbar-color-hover: $secondary;
+    scrollbar-color-active: $primary;
 }
 
 .eyebrow {
-    color: $dial-dim;
+    color: $secondary;
     text-style: none;
     height: 1;
 }
 
 NowPlaying #np-title {
-    color: $paper;
+    color: $foreground;
     text-style: bold;
     height: auto;
     margin-bottom: 1;
 }
 
 NowPlaying #np-station {
-    color: $dial;
+    color: $primary;
     height: 1;
 }
 
 NowPlaying #np-detail {
-    color: $quiet;
+    color: $text-muted;
     height: 1;
     margin-bottom: 1;
 }
 
 NowPlaying #np-tags {
-    color: $dial-dim;
+    color: $secondary;
     height: auto;
 }
 
 NowPlaying #np-error {
-    color: #D8734A;
+    color: $error;
     height: auto;
     margin-top: 1;
 }
@@ -196,76 +194,81 @@ NowPlaying #np-error {
 #signal-pane {
     height: 11;
     padding: 1 2;
-    border-top: solid #2E2820;
-    background: $cabinet;
+    border-top: solid $panel;
+    background: $background;
 }
 
 /* Blank cells in the chart fall through to the widget background, so it has
    to be stated rather than inherited. */
 SignalMeter {
     height: 1fr;
-    background: $cabinet;
+    background: $background;
 }
 
-SignalMeter > .signal--bar { color: $signal; }
-SignalMeter > .signal--peak { color: $paper; }
-SignalMeter > .signal--flat { color: #2E2820; }
-SignalMeter > .signal--off { color: $quiet; }
+SignalMeter > .signal--bar { color: $accent; }
+SignalMeter > .signal--peak { color: $foreground; }
+SignalMeter > .signal--flat { color: $panel; }
+SignalMeter > .signal--off { color: $text-muted; }
 
 /* -- controls --------------------------------------------------------- */
 
 ControlBar {
     height: 2;
     padding: 0 2;
-    border-top: solid #2E2820;
-    background: $cabinet;
+    border-top: solid $panel;
+    background: $background;
 }
 
 ControlBar #transport {
     width: 16;
-    color: $quiet;
+    color: $text-muted;
 }
 
-ControlBar #transport.live { color: $signal; }
-ControlBar #transport.paused { color: $dial; }
-ControlBar #transport.error { color: #D8734A; }
+ControlBar #transport.live { color: $accent; }
+ControlBar #transport.paused { color: $primary; }
+ControlBar #transport.error { color: $error; }
 
 ControlBar #ctl-station {
     width: 1fr;
-    color: $paper;
+    color: $foreground;
     padding: 0 2;
 }
 
 ControlBar #ctl-volume {
     width: 13;
     text-align: right;
-    color: $dial;
+    color: $primary;
 }
 
 ControlBar #ctl-keys {
     width: auto;
-    color: $quiet;
+    color: $text-muted;
     padding: 0 0 0 3;
 }
 
-/* -- search ----------------------------------------------------------- */
+/* -- dialogs ---------------------------------------------------------- */
 
-SearchScreen, HistoryScreen {
+SearchScreen, HistoryScreen, ThemeScreen {
     align: center middle;
 }
 
-#search-box, #history-box {
+#search-box, #history-box, #theme-box {
     width: 80%;
     height: 80%;
-    background: $shelf;
-    border: solid $dial-dim;
+    background: $surface;
+    border: solid $secondary;
     padding: 1 2;
+}
+
+#theme-box {
+    width: 68;
+    max-width: 90%;
 }
 
 #search-box Input {
     height: 1;
-    background: $cabinet;
-    color: $paper;
+    background: $background;
+    color: $foreground;
     border: none;
     padding: 0 1;
     margin-bottom: 1;
@@ -273,38 +276,40 @@ SearchScreen, HistoryScreen {
 
 #search-box Input:focus {
     border: none;
-    color: $paper;
+    color: $foreground;
 }
 
-#search-box DataTable, #history-box DataTable {
+#search-box DataTable, #history-box DataTable, #theme-box DataTable {
     height: 1fr;
-    background: $shelf;
-    color: $paper;
+    background: $surface;
+    color: $foreground;
     scrollbar-size-vertical: 1;
-    scrollbar-background: $shelf;
-    scrollbar-background-hover: $shelf;
-    scrollbar-background-active: $shelf;
-    scrollbar-color: #2E2820;
-    scrollbar-color-hover: $dial-dim;
-    scrollbar-color-active: $dial;
+    scrollbar-background: $surface;
+    scrollbar-background-hover: $surface;
+    scrollbar-background-active: $surface;
+    scrollbar-color: $panel;
+    scrollbar-color-hover: $secondary;
+    scrollbar-color-active: $primary;
 }
 
 #search-box DataTable > .datatable--header,
-#history-box DataTable > .datatable--header {
-    background: $shelf;
-    color: $dial-dim;
+#history-box DataTable > .datatable--header,
+#theme-box DataTable > .datatable--header {
+    background: $surface;
+    color: $secondary;
 }
 
 #search-box DataTable > .datatable--cursor,
-#history-box DataTable > .datatable--cursor {
-    background: $dial;
-    color: $cabinet;
+#history-box DataTable > .datatable--cursor,
+#theme-box DataTable > .datatable--cursor {
+    background: $primary;
+    color: $background;
     text-style: bold;
 }
 
-#search-status, #history-status {
+#search-status, #history-status, #theme-status {
     height: 1;
-    color: $quiet;
+    color: $text-muted;
 }
 
 HelpScreen {
@@ -318,6 +323,6 @@ HelpScreen {
     height: auto;
     max-height: 90%;
     padding: 1 2;
-    border: round $dial;
-    background: $background;
+    border: round $primary;
+    background: $surface;
 }

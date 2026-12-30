@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.0
+
+### Added
+
+- Themes: shipped `receiver` (default) and `shortwave` (phosphor green) radio
+  themes alongside all of Textual's built-in themes (`gruvbox`, `nord`,
+  `tokyo-night`, `catppuccin-*`, `ansi-dark`/`ansi-light`, and more).
+- Custom TOML themes: drop any `<name>.toml` into `~/.config/pyode/themes/`
+  (or `PYODE_THEMES_DIR`) — only `primary` is required, and `pyode --export-theme NAME`
+  prints a commented starter template.
+- Live-preview theme picker (`T`): move through themes to preview immediately,
+  `Enter` saves to `config.toml`, `Escape` reverts, and opening `T` reloads
+  custom theme files from disk. Added `--theme NAME`, `--themes`, and
+  `--export-theme NAME` CLI flags.
+
 ## 0.7.1
 
 ### Added

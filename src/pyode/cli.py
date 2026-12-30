@@ -10,11 +10,12 @@ for scripts and shell pipelines.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import sys
 import time
 from pathlib import Path
 
-from pyode import __version__, config, libmpv
+from pyode import __version__, config, libmpv, themes
 from pyode.history import TrackHistory
 from pyode.player import LibmpvNotFoundError, MpvPlayer, PlayerState, PlayerStatus
 from pyode.stations import SEED_STATIONS, Station, StationLibrary, default_path
@@ -88,6 +89,35 @@ def _print_history() -> int:
     return 0
 
 
+def _print_themes() -> int:
+    entries, warnings = themes.all_themes()
+    active = themes.DEFAULT_THEME
+    with contextlib.suppress(OSError, ValueError):
+        active = config.Preferences.load(config.default_path()).theme
+    width = max(len(entry.name) for entry in entries)
+    labels = {"custom": "custom", "radio": "radio", "builtin": "built-in"}
+    for entry in entries:
+        mark = "*" if entry.name.casefold() == active.casefold() else " "
+        tone = "ansi" if entry.theme.ansi else ("dark" if entry.theme.dark else "light")
+        desc = f"  {entry.description}" if entry.description else ""
+        print(f"{mark} {entry.name:<{width}}  {labels[entry.group]:<8}  {tone:<5}{desc}")
+    sys.stdout.flush()
+    for warning in warnings:
+        print(f"warning: skipped theme {warning}", file=sys.stderr)
+    print(f"\n{len(entries)} themes (custom folder: {themes.default_dir()})", file=sys.stderr)
+    return 0
+
+
+def _export_theme(name: str) -> int:
+    entry = themes.resolve_theme(name)
+    if entry is None:
+        print(f"Unknown theme {name!r}.", file=sys.stderr)
+        print("Run pyode --themes to see what is available.", file=sys.stderr)
+        return 1
+    sys.stdout.write(themes.export_toml(entry))
+    return 0
+
+
 def _play_headless(args: argparse.Namespace) -> int:
     last = ""
 
@@ -126,6 +156,7 @@ def _run_tui(
     volume: int,
     visualiser: bool,
     keymap: str,
+    theme: str,
     config_path: Path,
     save_history: bool = True,
     media_controls: bool = True,
@@ -144,6 +175,7 @@ def _run_tui(
         visualiser=visualiser,
         autoplay=autoplay,
         keymap=keymap,
+        theme=theme,
         config_path=config_path,
         save_history=save_history,
         media_controls=media_controls,
@@ -172,6 +204,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--volume", type=int, default=None, metavar="0-100", help="starting volume")
     parser.add_argument("--keymap", choices=("standard", "vim"), help="saved keyboard layout")
+    parser.add_argument("--theme", metavar="NAME", help="saved colour theme (see --themes)")
     meter = parser.add_mutually_exclusive_group()
     meter.add_argument(
         "--visualiser", dest="visualiser", action="store_true", help="show the signal meter (saved)"
@@ -203,6 +236,17 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         dest="show_history",
         help="print recently heard tracks and exit",
+    )
+    parser.add_argument(
+        "--themes",
+        action="store_true",
+        dest="list_themes",
+        help="print available colour themes and exit",
+    )
+    parser.add_argument(
+        "--export-theme",
+        metavar="NAME",
+        help="print a starter TOML theme file for NAME and exit",
     )
     parser.add_argument(
         "--libmpv",
@@ -250,6 +294,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.show_history:
         return _print_history()
 
+    if args.list_themes:
+        return _print_themes()
+
+    if args.export_theme:
+        return _export_theme(args.export_theme)
+
     if args.play:
         args.volume = args.volume if args.volume is not None else 80
         return _play_headless(args)
@@ -273,12 +323,22 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"Could not read preferences at {config_path}: {exc}", file=sys.stderr)
         return 1
+    theme_name = prefs.theme
+    if args.theme is not None:
+        entry = themes.resolve_theme(args.theme)
+        if entry is None:
+            print(f"Unknown theme {args.theme!r}.", file=sys.stderr)
+            print("Run pyode --themes to see what is available.", file=sys.stderr)
+            return 1
+        theme_name = entry.name
+
     return _run_tui(
         library,
         autoplay,
         volume=args.volume if args.volume is not None else prefs.volume,
         visualiser=args.visualiser if args.visualiser is not None else prefs.visualiser,
         keymap=args.keymap or prefs.keymap,
+        theme=theme_name,
         config_path=config_path,
         save_history=prefs.history,
         media_controls=args.media_controls,

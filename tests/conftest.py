@@ -73,6 +73,13 @@ def isolated_history(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolated_themes(tmp_path, monkeypatch):
+    path = tmp_path / "themes"
+    monkeypatch.setenv("PYODE_THEMES_DIR", str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def clipboard(monkeypatch):
     """Record copies instead of overwriting the developer's clipboard."""
     import pyode.app

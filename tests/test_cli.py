@@ -221,3 +221,36 @@ def test_list_shows_hls_rather_than_unknown(path, capsys):
     out = capsys.readouterr().out
     assert "HLS" in out
     assert "UNKNOWN" not in out
+
+
+def test_themes_lists_radio_and_builtin_themes(capsys):
+    assert cli.main(["--themes"]) == 0
+    out, err = capsys.readouterr()
+    assert "* receiver" in out
+    assert "shortwave" in out
+    assert "gruvbox" in out
+    assert "themes" in err
+
+
+def test_export_theme_prints_valid_toml_and_rejects_unknown(capsys):
+    assert cli.main(["--export-theme", "shortwave"]) == 0
+    out = capsys.readouterr().out
+    assert 'primary = "#4ADE80"' in out
+    assert cli.main(["--export-theme", "no-such-theme"]) == 1
+    assert "--themes" in capsys.readouterr().err
+
+
+def test_theme_flag_validates_and_overrides_saved_theme(path, monkeypatch, capsys):
+    from pyode import config
+
+    config.Preferences(theme="shortwave").save(config.default_path())
+    seen = {}
+    monkeypatch.setattr(cli, "_run_tui", lambda lib, auto, **kw: seen.update(kw) or 0)
+    assert cli.main(["--stations", str(path)]) == 0
+    assert seen["theme"] == "shortwave"
+
+    assert cli.main(["--stations", str(path), "--theme", "GRUVBOX"]) == 0
+    assert seen["theme"] == "gruvbox"
+
+    assert cli.main(["--stations", str(path), "--theme", "nope"]) == 1
+    assert "--themes" in capsys.readouterr().err

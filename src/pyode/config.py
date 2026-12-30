@@ -2,6 +2,7 @@
 """Small, atomic preferences file, separate from the station library."""
 
 import contextlib
+import json
 import os
 import tempfile
 import tomllib
@@ -9,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from platformdirs import user_config_path
+
+from pyode.themes import DEFAULT_THEME
 
 
 def default_path() -> Path:
@@ -22,6 +25,7 @@ class Preferences:
     volume: int = 80
     visualiser: bool = True
     history: bool = True  # save the track history to disk
+    theme: str = DEFAULT_THEME
 
     @classmethod
     def load(cls, path: Path) -> "Preferences":
@@ -33,7 +37,7 @@ class Preferences:
         prefs = cls(
             **{
                 key: data[key]
-                for key in ("keymap", "volume", "visualiser", "history")
+                for key in ("keymap", "volume", "visualiser", "history", "theme")
                 if key in data
             }
         )
@@ -45,6 +49,9 @@ class Preferences:
             raise ValueError("visualiser must be true or false")
         if type(prefs.history) is not bool:
             raise ValueError("history must be true or false")
+        if type(prefs.theme) is not str or not prefs.theme.strip():
+            raise ValueError("theme must be a non-empty string")
+        prefs.theme = prefs.theme.strip()
         return prefs
 
     def save(self, path: Path) -> None:
@@ -57,6 +64,7 @@ class Preferences:
                     f"volume = {self.volume}\n"
                     f"visualiser = {str(self.visualiser).lower()}\n"
                     f"history = {str(self.history).lower()}\n"
+                    f"theme = {json.dumps(self.theme)}\n"
                 )
                 stream.flush()
                 os.fsync(stream.fileno())

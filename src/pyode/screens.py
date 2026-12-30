@@ -17,6 +17,7 @@ from pyode.browser import RadioBrowser, RadioBrowserError
 from pyode.history import TrackHistory
 from pyode.keys import help_text, table_action
 from pyode.stations import Station, StationLibrary
+from pyode.themes import ThemeEntry
 
 
 class NavigationTable(DataTable):
@@ -309,3 +310,63 @@ class SearchScreen(ModalScreen[int]):
         self._levels.pop()
         self._show_level()
         self.query_one("#results", DataTable).focus()
+
+
+_GROUP_LABELS = {"custom": "custom", "radio": "radio", "builtin": "built-in"}
+
+
+class ThemeScreen(ModalScreen[str | None]):
+    """Pick a colour theme with live preview as the cursor moves."""
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]
+
+    def __init__(self, entries: list[ThemeEntry], active: str) -> None:
+        super().__init__()
+        self._entries = entries
+        self._initial = active
+        self._ready = False
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="theme-box"):
+            yield Label("THEMES", classes="eyebrow")
+            yield NavigationTable(id="themes", cursor_type="row")
+            yield Static("", id="theme-status", markup=False)
+
+    def on_mount(self) -> None:
+        table = self.query_one("#themes", DataTable)
+        table.add_columns("Theme", "Source", "Tone")
+        active_row = 0
+        for index, entry in enumerate(self._entries):
+            if entry.name.casefold() == self._initial.casefold():
+                active_row = index
+            tone = "ansi" if entry.theme.ansi else ("dark" if entry.theme.dark else "light")
+            table.add_row(
+                Text(entry.name),
+                Text(_GROUP_LABELS.get(entry.group, entry.group)),
+                Text(tone),
+            )
+        if self._entries:
+            table.move_cursor(row=active_row)
+            self._update_status(self._entries[active_row])
+        self._ready = True
+        table.focus()
+
+    def _update_status(self, entry: ThemeEntry) -> None:
+        prefix = f"{entry.description}. " if entry.description else ""
+        self.query_one("#theme-status", Static).update(f"{prefix}Enter saves. Escape cancels.")
+
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        if not self._ready or not 0 <= event.cursor_row < len(self._entries):
+            return
+        entry = self._entries[event.cursor_row]
+        self.app.theme = entry.name
+        self._update_status(entry)
+
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        event.stop()
+        if 0 <= event.cursor_row < len(self._entries):
+            self.dismiss(self._entries[event.cursor_row].name)
+
+    def action_cancel(self) -> None:
+        self.app.theme = self._initial
+        self.dismiss(None)

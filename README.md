@@ -126,6 +126,9 @@ pyode --libmpv                 # report where libmpv was looked for, and exit
 pyode --no-visualiser          # start with the signal meter hidden
 pyode --no-media-keys          # leave media keys and Now Playing to other apps
 pyode --sleep 45               # stop playing after 45 minutes
+pyode --theme shortwave        # save a colour theme (see --themes)
+pyode --themes                 # list available themes and exit
+pyode --export-theme receiver  # print a starter TOML theme file
 pyode --keymap vim              # save Vim controls (arrows remain available)
 pyode --keymap standard         # return to the standard controls
 pyode --visualiser              # show the signal meter again
@@ -164,6 +167,7 @@ needle marks where the playing station falls in your library.
 | `+` / `-` | Volume |
 | `m` | Mute |
 | `t` | Track history |
+| `T` (Shift+t) | Choose colour theme (live preview) |
 | `z` | Sleep timer: 15, 30, 45, 60, 90 minutes, off |
 | `r` | Record the playing station, or stop recording |
 | `R` (Shift+r) | Record this track, from its start |
@@ -275,17 +279,44 @@ This takes the media keys while pyode is open, as any music player would. To
 leave them to another app, start pyode with `--no-media-keys`; unlike the
 options below, it applies to that run only and is not saved.
 
+### Themes
+
+pyode ships two radio-inspired themes — `receiver` (the default warm amber dial
+with cold cyan signal) and `shortwave` (a phosphor green dial) — alongside all
+of Textual's built-in themes (`gruvbox`, `nord`, `tokyo-night`,
+`catppuccin-mocha`, `dracula`, `solarized-dark`, `solarized-light`,
+`ansi-dark`, `ansi-light`, and more).
+
+Press `T` to browse and live-preview themes in the interface (`Enter` saves,
+`Escape` cancels), or set one from the command line (`pyode --theme shortwave`;
+list all themes with `pyode --themes`).
+
+To create or share a custom theme, drop a `.toml` file into
+`~/.config/pyode/themes/` (override with `PYODE_THEMES_DIR`). Only `primary`
+is required; any omitted colour derives automatically. Export any existing
+theme as a ready-to-edit starting point:
+
+```bash
+mkdir -p ~/.config/pyode/themes
+pyode --export-theme receiver > ~/.config/pyode/themes/my-theme.toml
+```
+
+Opening `T` reloads `~/.config/pyode/themes/` automatically, so you can edit a
+theme file and preview changes without restarting pyode.
+
 ### Preferences
 
-The keymap, volume, signal meter visibility, and whether to save track history are saved in the platform's
-pyode configuration directory (`~/.config/pyode/config.toml` on Linux).
-Use `PYODE_CONFIG_FILE` to choose another path. For example:
+The keymap, volume, signal meter visibility, colour theme, and whether to save
+track history are saved in the platform's pyode configuration directory
+(`~/.config/pyode/config.toml` on Linux). Use `PYODE_CONFIG_FILE` to choose
+another path. For example:
 
 ```toml
 keymap = "vim"
 volume = 60
 visualiser = true
 history = true
+theme = "receiver"
 ```
 
 CLI options override saved values and are remembered when the interface opens.
@@ -337,8 +368,8 @@ uv run pyode --silent --seconds 10 --play <stream-url>   # decode without an aud
 Build and check an installed release (requires network access for dependencies):
 
 ```bash
-uv build --out-dir dist/0.7.1-radio
-uv run python scripts/check_install.py dist/0.7.1-radio
+uv build --out-dir dist/0.8.0-radio
+uv run python scripts/check_install.py dist/0.8.0-radio
 ```
 
 See [the release procedure](docs/releasing.md) for PyPI setup and publishing.

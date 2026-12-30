@@ -1609,6 +1609,53 @@ async def test_edit_library_handles_unsupported_suspend(library, player, api, mo
         assert any("Cannot open an editor" in note for note in notices)
 
 
+# -- themes -------------------------------------------------------------------
+
+
+async def test_theme_picker_live_previews_and_cancels_cleanly(library, player, api, tmp_path):
+    from pyode.app import ThemeScreen
+    from pyode.config import Preferences
+
+    config_path = tmp_path / "config.toml"
+    app = PyodeApp(library=library, player=player, api=api, config_path=config_path)
+    async with app.run_test() as pilot:
+        assert app.theme == "receiver"
+        await pilot.press("T")
+        assert isinstance(app.screen, ThemeScreen)
+        await pilot.press("down")
+        assert app.theme == "shortwave"  # live preview
+        await pilot.press("escape")
+        assert not isinstance(app.screen, ThemeScreen)
+        assert app.theme == "receiver"  # restored on cancel
+        assert Preferences.load(config_path).theme == "receiver"
+
+
+async def test_theme_picker_saves_selection_and_reloads_custom_themes(
+    library, player, api, tmp_path, isolated_themes
+):
+    from pyode.config import Preferences
+
+    config_path = tmp_path / "config.toml"
+    app = PyodeApp(library=library, player=player, api=api, config_path=config_path)
+    async with app.run_test() as pilot:
+        # Drop a new custom theme while pyode is already open.
+        isolated_themes.mkdir(parents=True, exist_ok=True)
+        (isolated_themes / "neon-fm.toml").write_text('primary = "#00FFAA"\n')
+        await pilot.press("T")
+        await pilot.press("up")  # custom theme sits above receiver
+        assert app.theme == "neon-fm"
+        await pilot.press("enter")
+        assert app.theme == "neon-fm"
+        assert Preferences.load(config_path).theme == "neon-fm"
+
+
+async def test_missing_saved_theme_falls_back_to_receiver(library, player, api):
+    app = PyodeApp(library=library, player=player, api=api, theme="deleted-theme")
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert app.theme == "receiver"
+
+
 async def test_edit_library_reports_missing_editor(library, player, api, monkeypatch):
     monkeypatch.delenv("VISUAL", raising=False)
     monkeypatch.delenv("EDITOR", raising=False)

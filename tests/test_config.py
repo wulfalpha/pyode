@@ -10,7 +10,7 @@ def test_missing_preferences_use_defaults(tmp_path):
 
 def test_preferences_round_trip(tmp_path):
     path = tmp_path / "nested/config.toml"
-    prefs = Preferences("vim", 35, False, False)
+    prefs = Preferences("vim", 35, False, False, "shortwave")
     prefs.save(path)
     assert Preferences.load(path) == prefs
 
@@ -24,6 +24,8 @@ def test_preferences_round_trip(tmp_path):
         "volume = 5.5",
         'visualiser = "false"',
         "history = 1",
+        'theme = ""',
+        "theme = 123",
         "invalid toml",
     ],
 )
@@ -51,7 +53,9 @@ def test_failed_save_keeps_existing_preferences(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == [path]
 
 
-def test_an_older_file_without_history_keeps_it_on(tmp_path):
+def test_an_older_file_without_history_or_theme_uses_defaults(tmp_path):
     path = tmp_path / "config.toml"
     path.write_text('keymap = "vim"\nvolume = 40\nvisualiser = true\n')
-    assert Preferences.load(path).history is True
+    prefs = Preferences.load(path)
+    assert prefs.history is True
+    assert prefs.theme == "receiver"
